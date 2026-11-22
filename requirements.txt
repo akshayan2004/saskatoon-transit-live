@@ -1,0 +1,7 @@
+# Python 3.10+. Install: python -m venv .venv && .venv/Scripts/pip install -r requirements.txt
+gtfs-realtime-bindings==3.0.0
+protobuf==7.36.2
+requests==2.34.2
+psycopg[binary]==3.3.9
+python-dotenv==1.2.4
+pytest==9.2.0
