@@ -1,4 +1,4 @@
-# Local PostgreSQL for the transit logger. Start: docker compose up -d
+# Postgres + the feed poller. Start: docker compose up -d --build
 # Reads credentials from .env (copy .env.example first).
 services:
   db:
@@ -19,6 +19,26 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  logger:
+    build: .
+    container_name: transit-logger
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: db          # service name on the compose network
+      POSTGRES_PORT: 5432        # container port, not the host port
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POLL_INTERVAL_S: ${POLL_INTERVAL_S:-30}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
 volumes:
   pgdata:
