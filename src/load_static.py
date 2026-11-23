@@ -66,6 +66,7 @@ def load_table(conn, table: str, key, data: bytes, version_id: int) -> int:
     idx = [header.index(c) for c in cols]
 
     tmp = f"tmp_{table}"
+    conn.execute(f"DROP TABLE IF EXISTS {tmp}")
     conn.execute(f"CREATE TEMP TABLE {tmp} ({', '.join(f'{c} text' for c in cols)}) ON COMMIT DROP")
     with conn.cursor() as cur, cur.copy(f"COPY {tmp} ({', '.join(cols)}) FROM STDIN") as copy:
         for row in reader:
