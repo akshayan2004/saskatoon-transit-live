@@ -2,6 +2,7 @@
 All times are UTC (ISO 8601); Saskatoon is UTC-6 all year (America/Regina)."""
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -60,6 +61,11 @@ class LiveVehicles(BaseModel):
     as_of: datetime | None = Field(description="Last successful vehicle feed fetch")
     count: int
     vehicles: list[Vehicle]
+
+
+class VehiclesMessage(LiveVehicles):
+    """What /ws/vehicles sends: the /vehicles/live body plus a message type."""
+    type: Literal["vehicles"] = "vehicles"
 
 
 class Arrival(BaseModel):

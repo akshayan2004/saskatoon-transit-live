@@ -2,21 +2,24 @@
 
 Run locally:  uvicorn src.api.main:app --reload --port 8000
 Docs:         http://localhost:8000/docs
+Live push:    ws://localhost:8000/ws/vehicles[?route_id=...]  (see live.py)
 """
 
+import asyncio
 import re
 from collections.abc import Iterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool, PoolTimeout
 
 from .. import db
 from . import models, queries
+from .live import VehicleBroadcaster
 
 FEED_FRESH_S = 120  # the logger polls every 30 s: 2 min without a good fetch = stale
 _HEX = re.compile(r"[0-9A-Fa-f]{1,6}")
@@ -47,23 +50,62 @@ def _last_ok(conn: psycopg.Connection, feed: str) -> datetime | None:
     return conn.execute(queries.LAST_OK_FETCH, {"feed": feed}).fetchone()["last_ok"]
 
 
-def create_app(dbname: str | None = None, pool_timeout: float = 5) -> FastAPI:
+def _live_vehicles(conn: psycopg.Connection, route_id: str | None = None,
+                   max_age_s: int = 120) -> models.LiveVehicles:
+    rows = conn.execute(queries.LIVE_VEHICLES,
+                        {"route_id": route_id, "max_age_s": max_age_s}).fetchall()
+    vehicles = [
+        models.Vehicle(
+            vehicle_id=r["vehicle_id"], label=r["vehicle_label"], trip_id=r["trip_id"],
+            route_id=r["route_id"], route_short_name=r["route_short_name"],
+            route_color=_color(r["route_color"]), route_text_color=_color(r["route_text_color"]),
+            # The feed sends 32-bit floats: 6 decimals (~10 cm) drops the float noise.
+            headsign=r["headsign"], lat=round(r["lat"], 6), lon=round(r["lon"], 6),
+            bearing=r["bearing"],
+            speed_kmh=None if r["speed_mps"] is None else round(r["speed_mps"] * 3.6, 1),
+            reported_at=r["reported_at"], age_s=r["age_s"],
+        )
+        for r in rows
+    ]
+    return models.LiveVehicles(as_of=_last_ok(conn, "vehicle_positions"),
+                               count=len(vehicles), vehicles=vehicles)
+
+
+def create_app(dbname: str | None = None, pool_timeout: float = 5,
+               push_interval_s: float = 15, max_ws_clients: int = 500) -> FastAPI:
     """dbname: database to serve (tests pass their own); default POSTGRES_DB.
-    pool_timeout: seconds a request waits for a connection before answering 503."""
+    pool_timeout: seconds a request waits for a connection before answering 503.
+    push_interval_s: how often /ws/vehicles checks for a new feed fetch.
+    max_ws_clients: open /ws/vehicles connections allowed at once."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         pool = ConnectionPool(db.conninfo(dbname), min_size=1, max_size=10, timeout=pool_timeout,
                               kwargs={"autocommit": True, "row_factory": dict_row}, open=True)
+
+        def fetch_all_live() -> models.LiveVehicles:
+            with pool.connection() as conn:
+                return _live_vehicles(conn)
+
+        broadcaster = VehicleBroadcaster(fetch_all_live, interval_s=push_interval_s,
+                                         max_clients=max_ws_clients)
         app.state.pool = pool
+        app.state.broadcaster = broadcaster
+        task = asyncio.create_task(broadcaster.run())
         yield
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
         pool.close()
 
     app = FastAPI(
         title="Saskatoon Transit Live API",
-        version="0.1.0",
+        version="0.2.0",
         description="Live bus positions, routes, stops and arrival predictions for Saskatoon Transit, "
-                    "from the city's GTFS-Realtime feeds.",
+                    "from the city's GTFS-Realtime feeds.\n\n"
+                    "Live updates: WebSocket `/ws/vehicles` (optional `?route_id=`) sends the "
+                    "`/vehicles/live` body plus `\"type\": \"vehicles\"` on connect and after "
+                    "every new feed fetch.",
         lifespan=lifespan,
     )
 
@@ -163,23 +205,12 @@ def create_app(dbname: str | None = None, pool_timeout: float = 5) -> FastAPI:
                                              description="Ignore buses silent for longer than this"),
                       conn: psycopg.Connection = Depends(get_conn)):
         """Latest position of every bus on the road (optionally one route)."""
-        rows = conn.execute(queries.LIVE_VEHICLES,
-                            {"route_id": route_id, "max_age_s": max_age_s}).fetchall()
-        vehicles = [
-            models.Vehicle(
-                vehicle_id=r["vehicle_id"], label=r["vehicle_label"], trip_id=r["trip_id"],
-                route_id=r["route_id"], route_short_name=r["route_short_name"],
-                route_color=_color(r["route_color"]), route_text_color=_color(r["route_text_color"]),
-                # The feed sends 32-bit floats: 6 decimals (~10 cm) drops the float noise.
-                headsign=r["headsign"], lat=round(r["lat"], 6), lon=round(r["lon"], 6),
-                bearing=r["bearing"],
-                speed_kmh=None if r["speed_mps"] is None else round(r["speed_mps"] * 3.6, 1),
-                reported_at=r["reported_at"], age_s=r["age_s"],
-            )
-            for r in rows
-        ]
-        return models.LiveVehicles(as_of=_last_ok(conn, "vehicle_positions"),
-                                   count=len(vehicles), vehicles=vehicles)
+        return _live_vehicles(conn, route_id, max_age_s)
+
+    @app.websocket("/ws/vehicles")
+    async def ws_vehicles(websocket: WebSocket, route_id: str | None = None):
+        """Same body as /vehicles/live, pushed on connect and after each new feed fetch."""
+        await websocket.app.state.broadcaster.serve(websocket, route_id)
 
     return app
 
