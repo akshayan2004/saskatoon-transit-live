@@ -5,3 +5,6 @@ data
 tests
 **/__pycache__
 *.md
+.github
+.pytest_cache
+web

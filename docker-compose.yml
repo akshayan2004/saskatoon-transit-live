@@ -1,4 +1,4 @@
-# Postgres + the feed poller. Start: docker compose up -d --build
+# Postgres, the feed poller, the API and the map. Start: docker compose up -d --build
 # Reads credentials from .env (copy .env.example first).
 services:
   db:
@@ -34,6 +34,52 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POLL_INTERVAL_S: ${POLL_INTERVAL_S:-30}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Read API + /ws/vehicles. Not published on the host: reached through "web" at /api.
+  # --root-path makes the docs page work behind that prefix (http://localhost:8080/api/docs).
+  api:
+    build: .
+    container_name: transit-api
+    restart: unless-stopped
+    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000",
+              "--root-path", "/api", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # The map (nginx), on http://localhost:8080 (WEB_PORT to change).
+  web:
+    build: ./web
+    container_name: transit-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"
     logging:
       driver: json-file
       options:
