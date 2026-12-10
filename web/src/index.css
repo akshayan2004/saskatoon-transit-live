@@ -1,0 +1,99 @@
+:root {
+  --text: #1f2937;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --bg: #ffffff;
+  --panel: #f9fafb;
+  --active: #eef2ff;
+  --ok: #15803d;
+  --warn: #b45309;
+  --error: #b91c1c;
+  font: 14px/1.4 system-ui, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+
+.app { display: flex; height: 100%; }
+.map { flex: 1; height: 100%; }
+
+/* ---------- sidebar ---------- */
+.sidebar {
+  width: 320px; flex-shrink: 0; display: flex; flex-direction: column;
+  border-right: 1px solid var(--border); background: var(--panel); min-height: 0;
+}
+.sidebar header { padding: 16px 16px 8px; }
+.sidebar h1 { font-size: 18px; margin: 0 0 6px; }
+.status { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.status.ok { color: var(--ok); }
+.status.warn { color: var(--warn); }
+.search {
+  margin: 4px 16px 8px; padding: 8px 10px; border: 1px solid var(--border);
+  border-radius: 8px; font: inherit; background: var(--bg); color: inherit;
+}
+.routes { list-style: none; margin: 0; padding: 0 8px; overflow-y: auto; flex: 1; }
+.route {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px;
+  border: 0; border-radius: 8px; background: none; font: inherit; color: inherit;
+  text-align: left; cursor: pointer;
+}
+.route:hover { background: #f3f4f6; }
+.route.active { background: var(--active); font-weight: 600; }
+.route:focus-visible { outline: 2px solid #4f46e5; outline-offset: -2px; }
+.route-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.route-count { color: var(--muted); font-size: 12px; min-width: 1.5em; text-align: right; }
+.sidebar footer { padding: 8px 16px 12px; font-size: 11px; border-top: 1px solid var(--border); }
+
+.chip {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  min-width: 36px; height: 22px; padding: 0 6px; border-radius: 6px;
+  font-weight: 700; font-size: 12px;
+}
+.chip.all { background: #374151; color: #fff; }
+.muted { color: var(--muted); }
+.error { color: var(--error); padding: 8px; }
+.live-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--ok); margin-right: 4px; vertical-align: middle;
+}
+
+/* ---------- map markers ---------- */
+/* Position updates glide; Leaflet's own zoom animation must not be slowed down. */
+.bus-marker { transition: transform 2s linear; }
+.leaflet-zoom-anim .bus-marker { transition: none; }
+.bus {
+  position: relative; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--route); color: var(--route-fg); border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  display: flex; align-items: center; justify-content: center;
+  font: 700 11px/1 system-ui, sans-serif; letter-spacing: -0.3px;
+}
+.bus span { position: relative; z-index: 1; }
+.bus-heading { position: absolute; inset: -9px; pointer-events: none; }
+.bus-heading::before {
+  content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+  border: 5px solid transparent; border-top: 0; border-bottom: 7px solid var(--route);
+  filter: drop-shadow(0 -1px 1px rgba(0, 0, 0, 0.35));
+}
+
+/* ---------- popups ---------- */
+.popup { min-width: 200px; font-size: 13px; }
+.popup-title { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.arrivals ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.arrivals li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.arrival-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.headsign { font-weight: 500; }
+.arrival-time { font-weight: 700; white-space: nowrap; }
+.arrivals li.skipped .arrival-time { text-decoration: line-through; color: var(--muted); }
+.leaflet-popup-content { margin: 12px 14px; }
+.leaflet-popup-content p { margin: 8px 0 0; }
+
+/* ---------- narrow screens: map on top, routes below ---------- */
+@media (max-width: 700px) {
+  .app { flex-direction: column-reverse; }
+  .sidebar { width: 100%; height: 40%; border-right: 0; border-top: 1px solid var(--border); }
+  .map { height: 60%; flex: none; }
+}
